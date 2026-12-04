@@ -35,6 +35,15 @@ RSS_FEEDOVI = [
     ("tehnologija", "https://feeds.arstechnica.com/arstechnica/index"),
 ]
 
+# Srbija (jutarnji pregled: šta se desilo dok sam spavao). Novi Sad nema svoj RSS, pa ga hvata opšti srpski feed.
+SRBIJA_FEEDOVI = [
+    ("srbija", "https://www.rts.rs/page/stories/sr/rss.html"),
+    ("srbija", "https://n1info.rs/feed/"),
+    ("srbija", "https://www.danas.rs/feed/"),
+    ("srbija", "https://nova.rs/feed/"),
+    ("srbija", "https://www.b92.net/info/rss/vesti.xml"),
+]
+
 TWEET_UPITI = [
     "(bitcoin OR crypto OR ethereum) min_faves:3000 lang:en",
     "(breaking OR geopolitics OR markets OR stocks) min_faves:5000 lang:en",
@@ -42,7 +51,7 @@ TWEET_UPITI = [
 ]
 
 
-async def tavily_vesti(max_po_temi: int = 6) -> list[dict]:
+async def tavily_vesti(max_po_temi: int = 6, upiti: list[tuple[str, str]] | None = None) -> list[dict]:
     from tavily import AsyncTavilyClient
 
     client = AsyncTavilyClient(api_key=config.TAVILY_API_KEY)
@@ -65,7 +74,7 @@ async def tavily_vesti(max_po_temi: int = 6) -> list[dict]:
             for x in r.get("results", []) if x.get("url")
         ]
 
-    grupe = await asyncio.gather(*(jedna(t, q) for t, q in TAVILY_UPITI))
+    grupe = await asyncio.gather(*(jedna(t, q) for t, q in (upiti or TAVILY_UPITI)))
     videno, out = set(), []
     for g in grupe:
         for item in g:
@@ -162,10 +171,10 @@ def _rss_jedan(tema: str, url: str, max_age_h: float, po_feedu: int) -> list[dic
     return out
 
 
-async def rss_vesti(max_age_h: float = 3, po_feedu: int = 8) -> list[dict]:
+async def rss_vesti(max_age_h: float = 3, po_feedu: int = 8, feedovi: list | None = None) -> list[dict]:
     """Besplatni feedovi, samo skorašnje vesti. Linkovi su direktni pa ih scraper može da pročita."""
     grupe = await asyncio.gather(
-        *(asyncio.to_thread(_rss_jedan, t, u, max_age_h, po_feedu) for t, u in RSS_FEEDOVI)
+        *(asyncio.to_thread(_rss_jedan, t, u, max_age_h, po_feedu) for t, u in (feedovi or RSS_FEEDOVI))
     )
     videno, out = set(), []
     for g in grupe:

@@ -1,9 +1,9 @@
 """
-Iris - sarkastična asistentkinja za vesti (Telegram + Gemini + Tavily + RSS + Apify).
+Petra (nekadašnja Iris) - asistentkinja za vesti (Telegram + Gemini + Tavily + RSS + Apify).
 
   python3 main.py            radi stalno (lokalno / server)
   python3 main.py --sati 5.6 radi N sati pa završi (GitHub Actions ga posle sam ponovo pokrene)
-  python3 main.py --pregled | --jutro | --skeniraj | --kapitulacija    jedan posao odmah, pa kraj (test)
+  python3 main.py --pregled | --jutro | --skeniraj | --kapitulacija | --javi    jedan posao odmah, pa kraj (test)
 
 Komande na Telegramu: /start, /now (pregled odmah), /kapitulacija, /reset (briše današnji razgovor)
 """
@@ -44,7 +44,7 @@ async def cmd_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         )
     elif moj_chat(update):
         await update.message.reply_text(
-            "Tu sam. Jutarnji pregled u 07:00, pregled sveta na oko sat i po, hitne vesti čim se desi nešto veliko, a u 22:00 kapitulacija. "
+            "Tu sam, Petra. Jutarnji pregled u 07:00, pregled na svaka dva sata, hitne vesti čim se desi nešto veliko, a u 22:00 kapitulacija i izbor tema za sutra. "
             "/now - pregled odmah, /kapitulacija - rezime odmah, /reset - brišem današnji razgovor."
         )
 
@@ -74,8 +74,17 @@ async def poruka(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return
     await ctx.bot.send_chat_action(update.effective_chat.id, ChatAction.TYPING)
     memory.add_message("user", update.message.text)
+    memory.set_meta("user_ts", time.time())
+    dodatak = ""
     try:
-        odgovor = await brain.odgovori(memory.today_messages(), memory.today_stories(config.MAX_CONTEXT_STORIES))
+        ponudjene = memory.ceka_izbor()
+        if ponudjene:  # čekam njegov izbor 3 od 6 tema za sutra
+            izbor = await brain.parsiraj_izbor(update.message.text, ponudjene)
+            if izbor:
+                memory.sacuvaj_izbor(izbor)
+                dodatak = ("Upravo sam izabrao teme za sutra: " + "; ".join(t["naslov"] for t in izbor) +
+                           ". Potvrdi to kratko u svom stilu (sutra pratiš samo to, a veliku breaking vest ću ipak dobiti).")
+        odgovor = await brain.odgovori(memory.today_messages(), memory.today_stories(config.MAX_CONTEXT_STORIES), dodatak)
     except Exception as e:
         log.error("Razgovor pao: %s", e)
         await update.message.reply_text("Nešto je pukao na mojoj strani. Pokušaj ponovo za minut.")
@@ -136,7 +145,7 @@ def build_app(sati: float | None = None) -> Application:
 
 
 JEDNOKRATNO = {"--pregled": lambda a: pipeline.pregled(a, True), "--jutro": pipeline.jutro,
-               "--skeniraj": pipeline.skeniraj, "--kapitulacija": pipeline.kapitulacija}
+               "--skeniraj": pipeline.skeniraj, "--kapitulacija": pipeline.kapitulacija, "--javi": pipeline.javi_se}
 
 
 async def jednokratno(posao):

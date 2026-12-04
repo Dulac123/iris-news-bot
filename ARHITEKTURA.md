@@ -1,4 +1,4 @@
-# Iris - arhitektura
+# Petra (paket `iris`) - arhitektura
 
 ## Šta radi sama (scheduler `tick` na svakih 5 min, vremena u SQLite meta tabeli pa sve preživi restart)
 | Šta | Kad | Izvor |

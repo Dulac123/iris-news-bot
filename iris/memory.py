@@ -1,6 +1,7 @@
 """SQLite memorija: razgovor tekućeg dana, poslate priče, već skenirani linkovi, i meta (vremena poslednjih poslova)."""
 from __future__ import annotations
 
+import json
 import sqlite3
 import time
 from datetime import datetime
@@ -107,6 +108,16 @@ def today_stories(limit: int | None = None) -> list[dict]:
         return [dict(r) for r in c.execute(q, args).fetchall()]
 
 
+def earlier_stories(days: int = 2, limit: int = 40) -> list[dict]:
+    """Priče iz prethodnih `days` dana (bez današnjih), najnovije prvo - za večernji rezime."""
+    from datetime import timedelta
+    od = (datetime.now(config.TZ).date() - timedelta(days=days)).isoformat()
+    with _db() as c:
+        rows = c.execute("SELECT day, url, title, topic, source, text FROM stories WHERE day>=? AND day<? "
+                         "ORDER BY id DESC LIMIT ?", (od, danas(), limit)).fetchall()
+    return [dict(r) for r in rows]
+
+
 def today_titles() -> list[str]:
     return [s["title"] for s in today_stories() if s.get("title")]
 
@@ -128,3 +139,40 @@ def scanned_urls() -> set[str]:
 def mark_scanned(urls):
     with _db() as c:
         c.executemany("INSERT OR IGNORE INTO scanned(url, ts) VALUES (?,?)", [(u, time.time()) for u in urls])
+
+
+# ---- teme za sutra (večernji izbor 3 od 6) --------------------------------
+def _json_meta(k: str) -> dict:
+    try:
+        d = json.loads(get_meta(k, "{}"))
+        return d if isinstance(d, dict) else {}
+    except ValueError:
+        return {}
+
+
+def _sutra() -> str:
+    from datetime import timedelta
+    return (datetime.now(config.TZ).date() + timedelta(days=1)).isoformat()
+
+
+def ponudi_teme(teme: list[dict]) -> None:
+    """Zapamti ponuđenih 6 tema; izbor važi za sutrašnji dan."""
+    set_meta("izbor_json", json.dumps({"za": _sutra(), "ponudjene": teme}, ensure_ascii=False))
+
+
+def ceka_izbor() -> list[dict]:
+    """Ponuđene teme ako još čekamo moj izbor (važi do kraja dana za koji su ponuđene)."""
+    d = _json_meta("izbor_json")
+    return d.get("ponudjene", []) if d.get("za", "") >= danas() else []
+
+
+def sacuvaj_izbor(teme: list[dict]) -> None:
+    d = _json_meta("izbor_json")
+    set_meta("teme_json", json.dumps({"za": d.get("za", danas()), "teme": teme}, ensure_ascii=False))
+    set_meta("izbor_json", "{}")
+
+
+def aktivne_teme() -> list[dict]:
+    """Moje 3 izabrane teme, ali samo na dan za koji važe."""
+    d = _json_meta("teme_json")
+    return d.get("teme", []) if d.get("za") == danas() else []

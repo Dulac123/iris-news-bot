@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import random
 import time
 from datetime import datetime
 
@@ -25,9 +26,19 @@ async def posalji(app: Application, tekst: str):
 
 
 # ------------------------------------------------------------------ pomoćno
-async def _kandidati(max_age_h: float) -> list[dict]:
+def _teme_fokus() -> tuple[list[tuple[str, str]] | None, str]:
+    """Ako sam uveče izabrao 3 teme za danas: Tavily upiti po temama + ograničenje za izbor priča."""
+    teme = memory.aktivne_teme()
+    if not teme:
+        return None, ""
+    fokus = ("OGRANIČENJE: za danas sam izabrao samo ove teme: " + "; ".join(t["naslov"] for t in teme) +
+             ". Biraj ISKLJUČIVO priče koje se tiču njih. Sve ostalo ignoriši (veliku breaking vest javlja posebno skeniranje).")
+    return [(t["naslov"], t["upit"]) for t in teme], fokus
+
+
+async def _kandidati(max_age_h: float, tavily_upiti=None) -> list[dict]:
     rss, tavily, tvitovi = await asyncio.gather(
-        sources.rss_vesti(max_age_h=max_age_h, po_feedu=6), sources.tavily_vesti(), sources.x_viralno()
+        sources.rss_vesti(max_age_h=max_age_h, po_feedu=6), sources.tavily_vesti(upiti=tavily_upiti), sources.x_viralno()
     )
     poslato = memory.sent_urls()
     videno, out = set(), []
@@ -86,20 +97,31 @@ async def skeniraj(app: Application):
 
 
 async def pregled(app: Application, force: bool = False):
-    """Svakih ~90 min: do 5 najbitnijih tema sa svih frontova, ili kratka opaska ako je mirno."""
+    """Svakih ~2 h: najbitnije teme (ili samo moje 3 izabrane), ili povremeno kratka opaska ako je mirno."""
     memory.set_meta("pregled_ts", time.time())
-    kandidati = await _kandidati(max_age_h=6)
-    izbor = await brain.izaberi_price(kandidati, config.STORIES_PER_CYCLE, memory.recent_titles())
+    upiti, fokus = _teme_fokus()
+    kandidati = await _kandidati(max_age_h=6, tavily_upiti=upiti)
+    izbor = await brain.izaberi_price(kandidati, config.STORIES_PER_CYCLE, memory.recent_titles(), fokus)
     if izbor:
         await _objavi(app, izbor, "pregled")
-    else:
+    else:  # mirno: opaska samo ako je ručno traženo ili je prošlo dovoljno vremena (ne spamujemo)
         await _tiho(app, kandidati, "redovan pregled", force)
 
 
 async def jutro(app: Application):
+    """Jutarnji pregled: šta se desilo preko noći u svetu + u Srbiji (uključujući Novi Sad)."""
     memory.set_meta("pregled_ts", time.time())
-    kandidati = await _kandidati(max_age_h=12)
-    izbor = await brain.izaberi_price(kandidati, config.STORIES_PER_CYCLE, memory.recent_titles())
+    upiti, fokus = _teme_fokus()
+    kandidati = await _kandidati(max_age_h=14, tavily_upiti=upiti)
+    izbor = await brain.izaberi_price(kandidati, config.STORIES_PER_CYCLE, memory.recent_titles(), fokus)
+    poslato = memory.sent_urls() | {p["url"] for p in izbor}
+    srb = [i for i in await sources.rss_vesti(max_age_h=14, po_feedu=8, feedovi=sources.SRBIJA_FEEDOVI)
+           if i["url"] not in poslato]
+    izbor_srb = await brain.izaberi_price(
+        srb, 3, memory.recent_titles(),
+        "Ovo su vesti iz SRBIJE preko noći. Izaberi do 3 najvažnije (politika, privreda/dinar/cene, bezbednost, "
+        "i obavezno sve što se tiče Novog Sada), bez crne hronike i sitnica.") if srb else []
+    izbor += izbor_srb
     if izbor:
         await _objavi(app, izbor, "jutro")
     else:
@@ -108,7 +130,36 @@ async def jutro(app: Application):
 
 async def kapitulacija(app: Application):
     log.info("Kapitulacija...")
-    await posalji(app, await brain.kapitulacija(memory.today_stories()))
+    await posalji(app, await brain.kapitulacija(memory.today_stories(), memory.earlier_stories(2)))
+    try:  # pitanje za sutra ide kao posebna poruka; ako pukne, kapitulacija je svejedno stigla
+        poruka, teme = await brain.ponudi_teme(memory.today_stories())
+        memory.ponudi_teme(teme)
+        await asyncio.sleep(3)
+        await posalji(app, poruka)
+    except Exception:
+        log.exception("Ponuda tema za sutra pala")
+
+
+async def javi_se(app: Application):
+    """Javljanje bez vesti: pitanje, zapažanje ili zadirkivanje."""
+    t = time.time()
+    memory.set_meta("ping_ts", t)
+    dan = memory.danas()
+    n = int(memory.get_meta("ping_n", "0")) if memory.get_meta("ping_dan") == dan else 0
+    memory.set_meta("ping_dan", dan)
+    memory.set_meta("ping_n", n + 1)
+    await posalji(app, await brain.javi_se(random.choice(["pitanje", "pitanje", "zapazanje", "zadirkivanje"])))
+
+
+def _vreme_za_javljanje(now: float, h: int) -> bool:
+    if not (config.MORNING_HOUR + 2 <= h < config.DIGEST_HOUR):
+        return False
+    n = int(memory.get_meta("ping_n", "0")) if memory.get_meta("ping_dan") == memory.danas() else 0
+    return (n < config.PING_MAX_DAY
+            and now - memory.meta_ts("ping_ts") >= config.PING_MIN * 60
+            and now - memory.meta_ts("pregled_ts") >= 40 * 60      # ne odmah posle pregleda
+            and now - memory.meta_ts("user_ts") >= 30 * 60         # ne usred razgovora
+            and random.random() < 0.15)                              # tick je na 5 min, pa je ovo "negde u narednih ~30-40 min"
 
 
 # ---------------------------------------------------------------------- tick
@@ -144,6 +195,9 @@ async def tick(app: Application):
             if config.MORNING_HOUR <= h < config.ACTIVE_TO and \
                     now - memory.meta_ts("scan_ts") >= config.SCAN_MIN * 60:
                 await skeniraj(app)
+                return
+            if _vreme_za_javljanje(now, h):
+                await javi_se(app)
         except Exception:
             log.exception("Posao pao")
             memory.set_meta("pauza_do", now + 15 * 60)  # ne udaramo u istu grešku svakih 5 min

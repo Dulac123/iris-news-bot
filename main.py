@@ -98,10 +98,18 @@ async def poruka(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
                 memory.sacuvaj_izbor(izbor)
                 dodatak = ("Upravo sam izabrao teme za sutra: " + "; ".join(t["naslov"] for t in izbor) +
                            ". Potvrdi to kratko u svom stilu (sutra pratiš samo to, a veliku breaking vest ću ipak dobiti).")
-        odgovor = await brain.odgovori(memory.today_messages(), memory.today_stories(config.MAX_CONTEXT_STORIES), dodatak)
+        for pokusaj in range(2):  # Gemini zna da vrati 503/429; jedan ponovni pokušaj pre nego što odustanemo
+            try:
+                odgovor = await brain.odgovori(memory.today_messages(), memory.today_stories(config.MAX_CONTEXT_STORIES), dodatak)
+                break
+            except Exception:
+                if pokusaj:
+                    raise
+                await ctx.bot.send_chat_action(update.effective_chat.id, ChatAction.TYPING)
+                await asyncio.sleep(10)
     except Exception as e:
-        log.error("Razgovor pao: %s", e)
-        await update.message.reply_text("Nešto je pukao na mojoj strani. Pokušaj ponovo za minut.")
+        log.exception("Razgovor pao")
+        await update.message.reply_text(f"Zapelo je na mojoj strani ({str(e)[:100]}). Pošalji ponovo za minut.")
         return
     memory.add_message("assistant", odgovor)
     for deo in delovi(odgovor):

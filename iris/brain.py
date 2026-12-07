@@ -95,7 +95,7 @@ async def _pozovi(system: str, messages: list[dict], max_tokens: int = 1500) -> 
         "generationConfig": {"maxOutputTokens": max_tokens + 4000, "temperature": 0.9},
     }
     poslednja = ""
-    async with httpx.AsyncClient(timeout=90) as http:
+    async with httpx.AsyncClient(timeout=40) as http:
         for krug in range(3):
             modeli = [m for m in config.GEMINI_MODELI if _hladjenje.get(m, 0) <= time.time()]
             if not modeli:  # svi se hlade: sačekaj onaj koji se prvi oslobađa (najviše 45 s)

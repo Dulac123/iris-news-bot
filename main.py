@@ -157,7 +157,9 @@ def build_app(sati: float | None = None) -> Application:
         memory.init()
         pokreni_scheduler(app, sati)
 
-    app = Application.builder().token(config.TELEGRAM_TOKEN).post_init(post_init).post_shutdown(post_shutdown).build()
+    # concurrent_updates: spor odgovor Gemini-ja (retry/cooldown zna da traje minutima) ne sme da blokira komande kao /profil
+    app = (Application.builder().token(config.TELEGRAM_TOKEN).concurrent_updates(True)
+           .post_init(post_init).post_shutdown(post_shutdown).build())
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("now", cmd_now))
     app.add_handler(CommandHandler("kapitulacija", cmd_kapitulacija))

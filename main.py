@@ -62,6 +62,20 @@ async def cmd_kapitulacija(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     await _bezbedno(ctx.application, pipeline.sa_lockom(pipeline.kapitulacija, ctx.application))
 
 
+async def cmd_profil(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    """/profil <tekst> upisuje šta Petra zna o meni (čuva se šifrovano, ne u javnom repou); /profil prikazuje."""
+    if not moj_chat(update):
+        return
+    tekst = " ".join(ctx.args).strip() if ctx.args else ""
+    if not tekst:
+        trenutno = memory.get_meta("profil")
+        await update.message.reply_text(f"Znam ovo o tebi:\n{trenutno}" if trenutno else
+                                        "Ništa još nisam zapamtila. Napiši /profil pa tekst o sebi.")
+        return
+    memory.set_meta("profil", tekst[:1500])
+    await update.message.reply_text("Zapamtila sam. Ne razglašavam.")
+
+
 async def cmd_reset(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not moj_chat(update):
         return
@@ -140,6 +154,7 @@ def build_app(sati: float | None = None) -> Application:
     app.add_handler(CommandHandler("now", cmd_now))
     app.add_handler(CommandHandler("kapitulacija", cmd_kapitulacija))
     app.add_handler(CommandHandler("reset", cmd_reset))
+    app.add_handler(CommandHandler("profil", cmd_profil))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, poruka))
     return app
 

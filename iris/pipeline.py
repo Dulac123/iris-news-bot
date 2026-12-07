@@ -67,11 +67,11 @@ async def _objavi(app: Application, izbor: list[dict], vrsta: str):
 
 
 async def _tiho(app: Application, kandidati: list[dict], povod: str, force: bool):
-    if force or time.time() - memory.meta_ts("tiho_ts") >= config.QUIET_PAUSE_MIN * 60:
+    if force:  # samo kad je ručno tražen pregled ili jutarnji; inače ćutim, ne spamujem
         await posalji(app, await brain.tihi_komentar([k["naslov"] for k in kandidati], povod))
         memory.set_meta("tiho_ts", time.time())
     else:
-        log.info("Ništa posebno, a nedavno sam već javila - ćutim.")
+        log.info("Ništa posebno - ćutim.")
 
 
 # ------------------------------------------------------------------- poslovi
@@ -148,7 +148,7 @@ async def javi_se(app: Application):
     n = int(memory.get_meta("ping_n", "0")) if memory.get_meta("ping_dan") == dan else 0
     memory.set_meta("ping_dan", dan)
     memory.set_meta("ping_n", n + 1)
-    await posalji(app, await brain.javi_se(random.choice(["pitanje", "pitanje", "zapazanje", "zadirkivanje"])))
+    await posalji(app, await brain.javi_se(random.choice(["licno", "licno", "licno", "pitanje", "zapazanje", "zadirkivanje"])))
 
 
 def _vreme_za_javljanje(now: float, h: int) -> bool:

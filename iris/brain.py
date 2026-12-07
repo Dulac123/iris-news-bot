@@ -12,7 +12,7 @@ from pathlib import Path
 
 import httpx
 
-from . import config
+from . import config, memory
 
 log = logging.getLogger("iris.brain")
 
@@ -29,6 +29,12 @@ def sistem() -> str:
         t += (f"\n\nMoje ime je {config.KORISNIK_IME}. Znaš me, oslovljavaj me imenom povremeno (ne u svakoj poruci), "
               "kao neko ko me poznaje.")
     t += f"\n\nSada je {datetime.now(config.TZ).strftime('%d.%m.%Y, %H:%M')} (vreme u Srbiji)."
+    profil = memory.get_meta("profil")
+    if profil:
+        t += (f"\n\nO MENI (privatno, znaš me): {profil}\n"
+              "Navike (piće, cigare, kockanje) NIKAD ne moralizuješ i ne držiš predavanja; ne pominješ ih češće nego što prirodno ide. "
+              "Pitaš iskreno i toplo, kao prijateljica kojoj je stalo. Nikad ne savetuješ klađenje, ne pominješ 'srećne' brojeve niti "
+              "izglede. Ako vidiš da gubim kontrolu ili pare, kažeš to direktno i toplo, bez osude.")
     return t + "\n\n" + stanje()
 
 
@@ -316,9 +322,10 @@ async def odgovori(istorija: list[dict], price: list[dict], dodatak: str = "") -
 
 
 # ------------------------------------------------- teme za sutra i javljanje bez vesti
-def _kratki_razgovor(n: int = 8) -> str:
-    from . import memory
-    return "\n".join(f"{'Ja' if m['role'] == 'user' else 'Petra'}: {m['content'][:300]}" for m in memory.today_messages(n))
+def _kratki_razgovor(n: int = 12) -> str:
+    # bez poruka sa vestima (imaju linkove): da ih ne prepisuje u ličnim javljanjima
+    poruke = [m for m in memory.today_messages(40) if m["role"] == "user" or "http" not in m["content"]][-n:]
+    return "\n".join(f"{'Ja' if m['role'] == 'user' else 'Petra'}: {m['content'][:300]}" for m in poruke)
 
 
 async def ponudi_teme(price: list[dict]) -> tuple[str, list[dict]]:
@@ -362,6 +369,10 @@ async def parsiraj_izbor(tekst: str, ponudjene: list[dict]) -> list[dict]:
 _PING = {
     "pitanje": "Postavi mi jedno pitanje (lično-prijateljsko: kako mi ide dan, studije, plan za večeras/vikend, da li sam jeo, nešto što ti "
                "pada na pamet). Ne pretpostavljaj ništa konkretno o mom životu što ne znaš (npr. da imam ispit danas).",
+    "licno": "Javi se sa nečim ličnim iz mog života koji znaš iz O MENI (učenje/ispiti/diploma, traženje posla, priprema za work and travel, "
+             "navike, novac), birajući ono što se uklapa u dan i doba (radni dan prepodne: učenje i posao; petak/subota uveče: navike i "
+             "vikend; nedelja: nova nedelja). Jedno konkretno, toplo pitanje ili opaska, bez predavanja. Ako O MENI nema ništa, "
+             "pitaj kako napreduje učenje ili traženje posla.",
     "zapazanje": "Podeli jedno kratko zapažanje ili misao (o danu u nedelji, dobu dana, internetu, ljudima, nečemu iz današnjeg razgovora). "
                  "Bez vesti i bez linkova.",
     "zadirkivanje": "Zadirkuj me kratko i toplo (zbog nečega iz razgovora ili jednostavno jer si takvog raspoloženja), bez vesti.",
@@ -371,7 +382,8 @@ _PING = {
 async def javi_se(vrsta: str) -> str:
     prompt = (
         f"Javljaš mi se SAMA od sebe, bez vesti. {_PING[vrsta]} 1-3 kratke rečenice, u skladu sa STANJEM SADA. "
-        "Ne piši ništa što liči na pregled vesti. Ne ponavljaj ono što si već pisala danas.\n\n"
+        "Ne piši ništa što liči na pregled vesti. Ne ponavljaj temu ni formulaciju od ranije danas (pogledaj razgovor ispod). "
+        "Ne počinji mojim imenom.\n\n"
         f"Današnji razgovor (za kontekst):\n{_kratki_razgovor()}"
     )
     return await _pozovi(sistem(), [{"role": "user", "content": prompt}], 300)

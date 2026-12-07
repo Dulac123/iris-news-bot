@@ -37,10 +37,10 @@ DIGEST_HOUR = _int("DIGEST_HOUR", 22)      # večernja kapitulacija
 ACTIVE_TO = _int("ACTIVE_TO", 23)          # posle ovog sata nema ni hitnih javljanja
 STORIES_PER_CYCLE = _int("STORIES_PER_CYCLE", 4)
 ALERT_MIN = _int("ALERT_MIN", 8)           # vaznost 1-10 od koje vest ide kao "hitno"
-ALERT_PAUSE_MIN = _int("ALERT_PAUSE_MIN", 90)   # hitno javljanje najčešće na ovoliko minuta
+ALERT_PAUSE_MIN = _int("ALERT_PAUSE_MIN", 180)   # hitno javljanje najčešće na ovoliko minuta
 QUIET_PAUSE_MIN = _int("QUIET_PAUSE_MIN", 180)  # najčešće na koliko min sme da javi "ništa se ne dešava"
-PING_MIN = _int("PING_MIN", 100)           # najmanji razmak između javljanja bez vesti (pitanje/zapažanje)
-PING_MAX_DAY = _int("PING_MAX_DAY", 4)     # najviše ovoliko takvih javljanja dnevno
+PING_MIN = _int("PING_MIN", 75)           # najmanji razmak između javljanja bez vesti (pitanje/zapažanje)
+PING_MAX_DAY = _int("PING_MAX_DAY", 6)     # najviše ovoliko takvih javljanja dnevno
 
 DB_PATH = Path(os.environ.get("DB_PATH", BASE / "iris.db"))
 
